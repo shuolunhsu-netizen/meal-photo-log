@@ -1,5 +1,5 @@
 // 離線快取。修改任何檔案後，請把 VERSION 加 1，手機才會收到更新。
-const VERSION = 1;
+const VERSION = 2;
 const PREFIX = 'meal-photo-log-';
 const CACHE = PREFIX + VERSION;
 const FILES = [

@@ -79,7 +79,7 @@ function errorBox(d, model, render, run) {
   const other = otherModel(model);
   const k = d.error.kind;
   return h('div', { class: 'notice error', role: 'alert' }, h('h2', {}, k === 'cancelled' ? '已取消' : '這次沒有估算成功'), h('p', {}, d.error.message),
-    ['model', 'quota', 'request'].includes(k) ? h('p', {}, btn(`切換到 ${other}`, async () => { await setModel(other); d.error = null; toast('已切換模型，請再按一次「開始估算」'); render(); }, 'full')) : null,
+    ['model', 'quota', 'request', 'busy'].includes(k) ? h('p', {}, btn(`切換到 ${other}`, async () => { await setModel(other); d.error = null; toast('已切換模型，請再按一次「開始估算」'); render(); }, 'full')) : null,
     h('div', { class: 'grid2' }, ['nokey', 'key'].includes(k) ? h('a', { class: 'btn', href: '#/settings/ai' }, '前往設定') : btn('再試一次', run), btn('手動填寫', () => toManual(d, render))));
 }
 function toManual(d, render) {

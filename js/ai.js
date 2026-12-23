@@ -16,7 +16,7 @@ const MSG = {
   billing: '這個 Google 專案的預付餘額已用完，請到 Google AI Studio 查看。',
   model: '找不到這個模型，可能名稱有誤或已停用。',
   quota: '這個模型的額度用完了，或短時間內使用太多次。可以稍後再試，或換另一個模型。',
-  busy: 'Google 的服務暫時忙碌，請稍後再試，或先手動填寫。',
+  busy: 'Google 的服務暫時忙碌，請稍後再試、換另一個模型，或先手動填寫。',
   timeout: '等太久沒有回應，已停止這次估算。可以再試一次，或先手動填寫。',
   format: 'AI 回傳的內容格式不正確，這次無法使用。可以再試一次，或先手動填寫。',
   blocked: 'AI 沒有處理這個內容。請換一張只有食物的照片，或改用手動填寫。',
@@ -24,7 +24,8 @@ const MSG = {
   cancelled: '已取消估算，照片和內容都還在。',
   request: 'Google 不接受這次請求，可能是這個模型不支援照片或結構化輸出。可以換另一個模型，或先手動填寫。',
 };
-const fail = (kind) => new AIError(kind, MSG[kind]);
+// status 是 Google 回覆的 HTTP 代碼，附在訊息後方便判斷原因
+const fail = (kind, status) => new AIError(kind, status ? `${MSG[kind]}（代碼 ${status}）` : MSG[kind]);
 
 export function errorKind(status, body) {
   const err = body?.error || {};
@@ -59,7 +60,7 @@ async function request(path, { key, body, signal, fetchFn = fetch, timeout = TIM
     });
     let json = null;
     try { json = await res.json(); } catch (e) { if (ctl.signal.aborted) throw e; }
-    if (!res.ok) throw fail(errorKind(res.status, json));
+    if (!res.ok) throw fail(errorKind(res.status, json), res.status);
     if (!json) throw fail('format');
     return json;
   } catch (e) {

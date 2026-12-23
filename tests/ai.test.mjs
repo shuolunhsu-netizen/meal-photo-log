@@ -39,6 +39,11 @@ test('各種錯誤都有對應訊息', async () => {
   const c = new AbortController(); setTimeout(() => c.abort(), 10);
   assert.equal(await kindOf(hang, { signal: c.signal }), 'cancelled');
 });
+test('Google 回覆的錯誤會附上代碼，連線問題不附', async () => {
+  const msg = async (fetchFn) => { try { await ai.estimateMeal(input, { key: 'k', fetchFn }); } catch (e) { return e.message; } };
+  for (const st of [500, 503, 429, 404]) assert.ok((await msg(reply({}, st))).endsWith(`（代碼 ${st}）`), String(st));
+  assert.ok(!(await msg(async () => { throw new TypeError('x'); })).includes('代碼'));
+});
 test('失敗時只呼叫一次，不自動重試', async () => {
   let n = 0;
   await kindOf(async () => { n++; return new Response('{}', { status: 503 }); });
