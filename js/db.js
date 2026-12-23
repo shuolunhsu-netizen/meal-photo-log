@@ -68,19 +68,36 @@ export async function deleteMeal(id) {
   await done(tx);
 }
 
-/** 備份用：讀出全部資料（照片併回餐點）。 */
-export async function readAll() {
+/** 讀出全部文字紀錄。照片另外用 photosFor 分批讀，避免一次占滿記憶體。 */
+export async function readRecords() {
   const out = {};
   for (const k of LISTS) out[k] = await all(k);
-  const photos = new Map((await all('photos')).map((p) => [p.id, p]));
-  out.meals = out.meals.map((m) => {
-    const p = photos.get(m.id);
-    return { ...m, photo: p ? { before: p.before, after: p.after } : null };
-  });
   out.profile = await kvGet('profile');
   return out;
 }
-/** 匯入用：單一交易內清空並寫入，失敗時原資料不變。 */
+export const count = (store) => wait(db.transaction(store).objectStore(store).count());
+/** 讀取指定餐點的照片，回傳順序與 ids 相同，沒有照片的為 null。 */
+export async function photosFor(ids) {
+  const s = db.transaction('photos').objectStore('photos');
+  const rows = await Promise.all(ids.map((id) => wait(s.get(id))));
+  return rows.map((p) => (p ? { before: p.before, after: p.after } : null));
+}
+/** 合併匯入用：只寫入有變動的紀錄，其餘紀錄與照片完全不動。單一交易，失敗時全部不寫。 */
+export async function applyChanges(changes) {
+  const tx = db.transaction([...LISTS, 'photos', 'kv'], 'readwrite');
+  for (const k of LISTS) if (k !== 'meals') for (const r of changes[k]) tx.objectStore(k).put(r);
+  putMeals(tx, changes.meals);
+  if (changes.profile) tx.objectStore('kv').put({ key: 'profile', value: changes.profile });
+  await done(tx);
+}
+function putMeals(tx, meals) {
+  for (const { photo, ...meal } of meals) {
+    tx.objectStore('meals').put(meal);
+    if (photo) tx.objectStore('photos').put({ id: meal.id, ...photo });
+    else tx.objectStore('photos').delete(meal.id);
+  }
+}
+/** 取代匯入用：單一交易內清空並寫入，失敗時原資料不變。 */
 export async function writeAll(data) {
   const tx = db.transaction([...LISTS, 'photos', 'kv'], 'readwrite');
   for (const k of LISTS) {
@@ -88,12 +105,8 @@ export async function writeAll(data) {
     s.clear();
     if (k !== 'meals') for (const r of data[k]) s.put(r);
   }
-  const photos = tx.objectStore('photos');
-  photos.clear();
-  for (const { photo, ...meal } of data.meals) {
-    tx.objectStore('meals').put(meal);
-    if (photo) photos.put({ id: meal.id, ...photo });
-  }
+  tx.objectStore('photos').clear();
+  putMeals(tx, data.meals);
   if (data.profile) tx.objectStore('kv').put({ key: 'profile', value: data.profile });
   await done(tx);
 }

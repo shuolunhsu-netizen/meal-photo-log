@@ -1,7 +1,7 @@
 import * as c from '../calc.js';
 import * as db from '../db.js';
 import * as ai from '../ai.js';
-import { buildBackup, buildCsv, mergeData, parseBackup } from '../backup.js';
+import { backupChunks, buildCsv, mergeData, parseBackup } from '../backup.js';
 import { h, btn, card, field, filePick, numInput, readNum, select, mealSelect, toast, ask, confirmBox, kcal } from '../ui.js';
 import { currentWeight, estimate, getModel, setModel, syncGoal } from '../store.js';
 import { preparePhoto } from '../photo.js';
@@ -19,8 +19,7 @@ export default async function settings({ arg, render, go }) {
   if (arg === 'backup') return backupPage(render);
 
   const [profile, kg, model, key, est] = await Promise.all([db.kvGet('profile'), currentWeight(), getModel(), db.getKey(), navigator.storage?.estimate?.().catch(() => null)]);
-  const photos = (await db.all('photos'));
-  const bytes = photos.reduce((a, p) => a + ((p.before?.length || 0) + (p.after?.length || 0)), 0);
+  const photos = await db.count('photos'); // 只數筆數，不讀取照片內容
   const persisted = await navigator.storage?.persisted?.().catch(() => false);
   return h('div', {}, h('h1', {}, '設定'),
     profile && kg ? card(h('h2', {}, '每日熱量'), ...goalSummary(c.computeGoal(profile, kg, c.localDate())).flat()) : null,
@@ -29,7 +28,7 @@ export default async function settings({ arg, render, go }) {
       link('#/settings/ai', 'AI 模型與金鑰', db.isDemo() ? '示範模式使用假的 AI' : `${model}・${key ? '已設定金鑰' : '尚未設定金鑰'}`),
       link('#/settings/compare', '模型比較', '同一張照片，看哪個模型比較準'),
       link('#/settings/backup', '備份與匯入', '匯出 JSON、CSV，或還原資料'))),
-    card(h('h2', {}, '儲存空間'), h('p', { class: 'num' }, `這個 App 約使用 ${mb(est?.usage)}，其中 ${photos.length} 餐的照片約 ${mb(bytes)}。`),
+    card(h('h2', {}, '儲存空間'), h('p', { class: 'num' }, `這個 App 約使用 ${mb(est?.usage)}，已保存 ${photos} 餐的照片。`),
       h('p', { class: 'sub' }, persisted ? '瀏覽器已同意長期保留資料。' : '瀏覽器尚未保證長期保留資料，請記得定期備份。')),
     card(h('h2', {}, '隱私與提醒'), ...privacyText()),
     db.isDemo() ? null : btn('進入示範模式（假資料）', enterDemo, 'full'));
@@ -119,10 +118,17 @@ async function comparePage(render) {
 }
 
 /* ---------- 備份 ---------- */
-async function deliver(name, type, text) {
-  const file = new File([text], name, { type });
+async function deliver(name, type, parts) {
+  const file = new File(parts, name, { type });
   if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); return true; } catch (e) { if (e.name === 'AbortError') return false; }
+    try { await navigator.share({ files: [file] }); return true; } catch (e) {
+      if (e.name === 'AbortError') return false;
+      // 檔案準備太久時，iPhone 會要求重新點一次才能開啟分享選單
+      if (e.name === 'NotAllowedError') {
+        if (!(await confirmBox('檔案準備好了', '請選擇要存放的位置。', '儲存檔案'))) return false;
+        try { await navigator.share({ files: [file] }); return true; } catch (e2) { if (e2.name === 'AbortError') return false; }
+      }
+    }
   }
   const url = URL.createObjectURL(file);
   const a = h('a', { href: url, download: name });
@@ -133,23 +139,33 @@ async function deliver(name, type, text) {
 async function backupPage(render) {
   const last = await db.kvGet('lastBackupAt');
   const prefix = db.isDemo() ? '示範-' : '';
+  const error = h('p', { class: 'err', role: 'alert' });
   const json = async () => {
-    const text = JSON.stringify(buildBackup(await db.readAll(), { demo: db.isDemo() }));
-    if (!(await deliver(`${prefix}飲食記錄備份-${c.localDate()}.json`, 'application/json', text))) return;
-    await db.kvSet('lastBackupAt', new Date().toISOString()); toast('備份檔已匯出'); render();
+    save.disabled = true; save.textContent = '正在準備備份檔…'; error.textContent = '';
+    try {
+      const parts = [];
+      // 每批轉成 Blob，讓瀏覽器自行決定要不要移出記憶體
+      for await (const text of backupChunks(await db.readRecords(), db.photosFor, { demo: db.isDemo() })) parts.push(new Blob([text]));
+      if (await deliver(`${prefix}飲食記錄備份-${c.localDate()}.json`, 'application/json', parts)) {
+        await db.kvSet('lastBackupAt', new Date().toISOString()); toast('備份檔已匯出'); render();
+        return;
+      }
+    } catch { error.textContent = '備份檔沒有匯出成功，可能是手機空間不足。紀錄沒有變動，請清出空間後再試。'; }
+    save.disabled = false; save.textContent = '匯出備份檔（JSON）';
   };
-  const csv = async () => { if (await deliver(`${prefix}飲食記錄-${c.localDate()}.csv`, 'text/csv', buildCsv(await db.all('meals')))) toast('CSV 已匯出'); };
+  const save = btn('匯出備份檔（JSON）', json, 'primary full');
+  const csv = async () => { if (await deliver(`${prefix}飲食記錄-${c.localDate()}.csv`, 'text/csv', [buildCsv(await db.all('meals'))])) toast('CSV 已匯出'); };
   return h('div', {}, back(), h('h1', {}, '備份與匯入'),
     card(h('h2', {}, '匯出'), h('p', { class: 'num' }, last ? `上次備份：${c.localDate(new Date(last))}` : '還沒有備份過。'),
       h('p', { class: 'sub' }, '紀錄只在這支手機。建議把備份檔存到「檔案」或雲端硬碟。備份含照片縮圖與個人資料，不含金鑰，請妥善保管。'),
-      h('div', { class: 'stack' }, btn('匯出備份檔（JSON）', json, 'primary full'), btn('匯出表格（CSV）', csv, 'full'))),
+      h('div', { class: 'stack' }, save, error, btn('匯出表格（CSV）', csv, 'full'))),
     card(h('h2', {}, '匯入'), h('p', { class: 'sub' }, '選擇之前匯出的 JSON 檔，會先顯示筆數，確認後才寫入。'), filePick('選擇備份檔', { accept: '.json,application/json', onpick: (f) => importFile(f, render) })));
 }
 async function importFile(file, render) {
   const r = parseBackup(await file.text());
   if (!r.ok) { await ask('無法匯入', r.message, [{ label: '知道了', value: '', cls: 'primary' }]); return; }
   if (r.demo && !db.isDemo()) { await ask('無法匯入', '這是示範模式的備份檔，不能放進正式紀錄。', [{ label: '知道了', value: '', cls: 'primary' }]); return; }
-  const local = await db.readAll();
+  const local = await db.readRecords();
   const m = mergeData(local, r.data);
   const names = { meals: '餐點', weights: '體重', goals: '每日目標', favorites: '常吃餐點', advice: '今日建議', comparisons: '模型比較' };
   const mode = await ask('匯入預覽', [
@@ -162,7 +178,7 @@ async function importFile(file, render) {
   if (!mode) return;
   if (mode === 'replace' && !(await confirmBox('確定要取代？', `手機上的 ${local.meals.length} 筆餐點和 ${local.weights.length} 筆體重會被清除，無法復原。`, '取代全部紀錄', 'danger'))) return;
   try {
-    await db.writeAll(mode === 'merge' ? m.data : r.data);
+    if (mode === 'merge') await db.applyChanges(m.changes); else await db.writeAll(r.data);
     await syncGoal();
     render(); toast('匯入完成');
   } catch { await ask('匯入失敗', '可能是手機空間不足。原本的紀錄沒有變動。', [{ label: '知道了', value: '', cls: 'primary' }]); }

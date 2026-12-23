@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildBackup, parseBackup, mergeData, buildCsv } from '../js/backup.js';
+import { backupChunks, buildBackup, parseBackup, mergeData, buildCsv } from '../js/backup.js';
 import { makeItem } from '../js/calc.js';
 
 const meal = (id, o = {}) => ({
@@ -29,6 +29,28 @@ test('金鑰不會進入備份', () => {
   const K = 'AIzaSECRET';
   d.apiKey = K; d.secrets = [K]; d.profile = { ...profile, apiKey: K }; d.meals[0].apiKey = K;
   assert.ok(!JSON.stringify(buildBackup(d)).includes(K));
+});
+test('分批匯出與一次匯出內容相同', async () => {
+  const now = new Date();
+  for (const n of [0, 1, 25, 60]) {
+    const d = data();
+    d.meals = Array.from({ length: n }, (_, i) => meal(`m${i}`, i % 3 ? {} : { photo: null }));
+    const photos = new Map(d.meals.map((m) => [m.id, m.photo]));
+    const light = { ...d, apiKey: 'AIzaSECRET', meals: d.meals.map(({ photo, ...m }) => m) };
+    let most = 0, text = '';
+    for await (const t of backupChunks(light, async (ids) => { most = Math.max(most, ids.length); return ids.map((i) => photos.get(i)); }, { now })) text += t;
+    assert.deepEqual(JSON.parse(text), buildBackup(d, { now }), String(n));
+    assert.ok(most <= 25); assert.ok(!text.includes('AIzaSECRET'));
+    assert.equal(parseBackup(text).counts.meals, n);
+  }
+});
+test('合併只列出需要寫入的紀錄', () => {
+  const local = data(); local.meals[0].photo = undefined;
+  const inc = data(); inc.meals.push(meal('m2'));
+  const { changes } = mergeData(local, inc);
+  assert.deepEqual(changes.meals.map((m) => m.id), ['m2']);
+  assert.equal(changes.weights.length, 0); assert.equal(changes.profile, null);
+  assert.deepEqual(mergeData({}, inc).changes.profile, profile);
 });
 test('拒絕錯誤檔案', () => {
   for (const t of ['{', '[]', 'null', '{"app":"other","version":1,"data":{}}', '{"app":"meal-photo-log","version":99,"data":{}}', '{"app":"meal-photo-log","version":1,"data":{"meals":5}}']) {

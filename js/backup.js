@@ -14,6 +14,26 @@ export function buildBackup(data, { demo = false, now = new Date() } = {}) {
   return out;
 }
 
+/**
+ * 分批產生備份檔內容，格式與 buildBackup 相同。
+ * records 是不含照片的紀錄；loadPhotos(ids) 每次只讀一批照片。
+ */
+export async function* backupChunks(records, loadPhotos, { batch = 25, ...opts } = {}) {
+  const { data, ...head } = buildBackup({ ...records, meals: [] }, opts);
+  const { meals: _, ...rest } = data;
+  yield `${JSON.stringify(head).slice(0, -1)},"data":${JSON.stringify(rest).slice(0, -1)},"meals":[`;
+  let first = true;
+  for (let i = 0; i < records.meals.length; i += batch) {
+    const part = records.meals.slice(i, i + batch);
+    const photos = await loadPhotos(part.map((m) => m.id));
+    const rows = part.map((m, n) => cleanMeal({ ...m, photo: photos[n] })).filter(Boolean).map((m) => JSON.stringify(m));
+    if (!rows.length) continue;
+    yield (first ? '' : ',') + rows.join(',');
+    first = false;
+  }
+  yield ']}}';
+}
+
 const str = (v, max = 300) => (typeof v === 'string' ? v.slice(0, max) : '');
 const num = (v, max = 100000) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? v : null);
 const id = (v) => (typeof v === 'string' && /^[\w-]{1,80}$/.test(v) ? v : null);
@@ -100,22 +120,24 @@ export function parseBackup(text) {
   return { ok: true, data, counts, skipped, demo: j.demo === true, exportedAt: iso(j.exportedAt) };
 }
 
-/** 合併：相同 ID 只留一筆，保留較新的；同日的目標值與個人設定以手機上的為準。 */
+/** 合併：相同 ID 只留一筆，保留較新的；同日的目標值與個人設定以手機上的為準。changes 是需要寫入的部分。 */
 export function mergeData(local, incoming) {
-  const out = {}, stats = { added: 0, updated: 0, same: 0 };
+  const out = {}, changes = {}, stats = { added: 0, updated: 0, same: 0 };
   for (const k of LISTS) {
     const key = KEY_OF[k];
     const by = new Map((local[k] || []).map((r) => [r[key], r]));
+    changes[k] = [];
     for (const r of incoming[k] || []) {
       const old = by.get(r[key]);
-      if (!old) { by.set(r[key], r); stats.added += 1; }
-      else if (k !== 'goals' && r.updatedAt > (old.updatedAt || '')) { by.set(r[key], r); stats.updated += 1; }
+      if (!old) { by.set(r[key], r); changes[k].push(r); stats.added += 1; }
+      else if (k !== 'goals' && r.updatedAt > (old.updatedAt || '')) { by.set(r[key], r); changes[k].push(r); stats.updated += 1; }
       else stats.same += 1;
     }
     out[k] = [...by.values()];
   }
   out.profile = local.profile || incoming.profile || null;
-  return { data: out, stats };
+  changes.profile = local.profile ? null : incoming.profile || null;
+  return { data: out, changes, stats };
 }
 
 /* ---------- CSV ---------- */
