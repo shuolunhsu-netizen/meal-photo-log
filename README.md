@@ -53,6 +53,13 @@ node tools/serve.mjs
 - 免費版的照片和文字可能被 Google 用來改進產品，也可能由人工審閱。
 - Gemini API 條款寫明供開發者作專業或商業用途，不是給一般消費者使用，請自行確認是否適用。
 
+## 選擇模型
+
+預設使用 `gemini-helium`。設定頁可以改用 `gemini-4-hydrogen`、`gemini-3.8-flash`，或自行輸入名稱。
+「模型比較」固定比較 `gemini-helium` 和 `gemini-4-hydrogen`。
+
+出現「代碼 503」表示 Google 暫時超載，免費層的容量不保證。請稍後再試或換模型；換金鑰沒有幫助。
+
 ## 部署到 GitHub Pages
 
 1. 在 GitHub 建立新的 repository。免費帳號要設成 Public 才能使用 Pages；程式裡沒有任何個人紀錄或金鑰。

@@ -1,7 +1,8 @@
 // Gemini 呼叫集中在這裡。使用 Interactions API（官方文件核對日：2026-12-23）。
 // 文件範例的 Api-Revision 標頭會被 Google 的跨網域檢查擋下（預檢回 403），所以瀏覽器版不送。
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
-export const MODELS = ['gemini-4-hydrogen', 'gemini-3.8-flash'];
+export const MODELS = ['gemini-helium', 'gemini-4-hydrogen', 'gemini-3.8-flash'];
+export const COMPARE_MODELS = MODELS.slice(0, 2); // 模型比較固定用兩個，每次 2 次額度
 export const DEFAULT_MODEL = MODELS[0];
 const TIMEOUT_MS = 90000;
 

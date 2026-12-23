@@ -18,7 +18,7 @@ test('成功解析，金鑰只在標頭', async () => {
   assert.equal(seen.headers['x-goog-api-key'], 'SECRET');
   assert.ok(!seen.url.includes('SECRET') && !seen.body.includes('SECRET'));
   const b = JSON.parse(seen.body);
-  assert.equal(b.store, false); assert.equal(b.model, 'gemini-4-hydrogen');
+  assert.equal(b.store, false); assert.equal(b.model, 'gemini-helium');
   assert.deepEqual(b.input[1], { type: 'image', data: 'QUJD', mime_type: 'image/jpeg' });
 });
 test('各種錯誤都有對應訊息', async () => {
@@ -68,6 +68,10 @@ test('不當建議會被移除', () => {
   for (const s of ['明天可以試試斷食', '晚上跳過晚餐', '今晚不吃晚餐', '跑步 30 分鐘消耗掉']) assert.equal(ai.safeAdvice(s), '', s);
   assert.ok(ai.safeAdvice('晚餐可以多一份青菜'));
   assert.deepEqual(ai.validateDay({ points: ['多喝水', '建議斷食'] }), ['多喝水']);
+});
+test('模型比較固定兩個，且包含預設模型', () => {
+  assert.equal(ai.COMPARE_MODELS.length, 2);
+  assert.ok(ai.COMPARE_MODELS.includes(ai.DEFAULT_MODEL));
 });
 test('自訂模型不送思考等級', () => {
   assert.equal(ai.mealRequest({ ...input, model: 'x' }).generation_config, undefined);

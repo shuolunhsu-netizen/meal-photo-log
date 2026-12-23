@@ -87,9 +87,9 @@ async function comparePage(render) {
   const run = async () => {
     if (!cmp.photo) { error.textContent = '請先選一張照片。'; return; }
     if (!db.isDemo() && !(await db.getKey())) { error.textContent = '還沒有設定金鑰。'; return; }
-    if (!(await confirmBox('開始比較？', `會把同一張照片各送給 ${ai.MODELS.join(' 和 ')} 一次，共用掉 2 次額度。`, '用 2 次額度比較'))) return;
+    if (!(await confirmBox('開始比較？', `會把同一張照片各送給 ${ai.COMPARE_MODELS.join(' 和 ')} 一次，共用掉 2 次額度。`, '用 2 次額度比較'))) return;
     cmp.busy = true; render({ keepScroll: true });
-    const results = await Promise.all(ai.MODELS.map(async (model) => {
+    const results = await Promise.all(ai.COMPARE_MODELS.map(async (model) => {
       try {
         const r = await estimate({ model, images: [cmp.photo.upload], text: cmp.text.trim(), mealLabel: c.MEAL_TYPES[cmp.type], remaining: null });
         return { model, kcal: Math.round(r.items.reduce((a, i) => a + i.kcal, 0)), names: r.items.map((i) => `${i.name} ${Math.round(i.kcal)}`).join('、'), error: '' };

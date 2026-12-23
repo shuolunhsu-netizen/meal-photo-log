@@ -37,7 +37,7 @@ const pause = (signal) => new Promise((ok) => { const t = setTimeout(ok, 900); s
 
 export async function demoEstimate({ model, text }, { signal } = {}) {
   await pause(signal);
-  const k = model === 'gemini-3.8-flash' ? 1.12 : 1;
+  const k = model === 'gemini-4-hydrogen' ? 1.12 : 1;
   const n = (v) => Math.round(v * k);
   return {
     items: [
